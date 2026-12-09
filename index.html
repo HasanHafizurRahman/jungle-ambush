@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#c6d0c0" />
+    <title>Monsoon Ridge · Jungle cutaway</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="title">
+          <div class="mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32">
+              <path d="m2 15 14-8 14 8-14 8zM2 19l14 8 14-8M2 11l14-8 14 8" />
+            </svg>
+          </div>
+          <div>
+            <h1>Monsoon Ridge</h1>
+            <p>Hill-tract jungle cutaway</p>
+          </div>
+        </div>
+        <div class="actions">
+          <button
+            id="play"
+            aria-label="Pause animation"
+            title="Pause animation"
+          >
+            <svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" /></svg>
+          </button>
+          <button id="audio" aria-label="Enable sound" aria-pressed="false">
+            <svg viewBox="0 0 24 24">
+              <path d="M3 10h4l5-4v12l-5-4H3zM16 9l5 6m0-6-5 6" /></svg
+            ><span>Sound off</span>
+          </button>
+        </div>
+      </header>
+      <div
+        id="viewport"
+        aria-label="Interactive floating jungle diorama"
+        tabindex="0"
+      ></div>
+      <div id="status" role="status">Growing the forest…</div>
+      <footer>
+        <div class="scale"><i></i><span>13.4 × 12.4 m</span></div>
+        <nav aria-label="Camera views">
+          <button class="active" data-shot="0" aria-pressed="true">
+            Overview</button
+          ><button data-shot="1" aria-pressed="false">Trail</button
+          ><button data-shot="2" aria-pressed="false">Ridge</button
+          ><button data-shot="3" aria-pressed="false">Strata</button>
+        </nav>
+        <p class="hint">Drag to orbit <b>·</b> Scroll to zoom</p>
+      </footer>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
