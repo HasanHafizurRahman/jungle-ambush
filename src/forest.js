@@ -1,12 +1,12 @@
 import { V, tint, rand, pick, tube, blob, leaf, box } from "./geometry.js";
 import { ground, pathZ } from "./terrain.js";
 const greens = [
-  "#476345",
-  "#687d43",
-  "#85934d",
-  "#57805a",
-  "#92a65b",
-  "#365e49",
+  "#305c48",
+  "#507b4b",
+  "#78984f",
+  "#387962",
+  "#8ca559",
+  "#255644",
 ];
 const green = () => tint(pick(greens)),
   bark = tint("#6c6150");
@@ -89,8 +89,8 @@ function hardwood(g, f, x, z, h, r, banyan) {
           f,
           base,
           V(Math.cos(t), rand(-0.43, 0.27), Math.sin(t)).normalize(),
-          rand(0.3, 0.69),
-          rand(0.09, 0.19),
+          rand(0.4, 0.83),
+          rand(0.13, 0.24),
           green(),
           0.1,
           0.07,
@@ -178,8 +178,16 @@ function fern(f, p, scale) {
       return v;
     };
     const b = on(0.54);
-    tube(f, p, b, 0.012 * scale, 0.008 * scale, col, 4);
-    tube(f, b, on(1), 0.008 * scale, 0.002, col, 4, 0.035);
+    // A two-sided ribbon is enough for these hairline stems at diorama scale.
+    const end = on(1);
+    const edges = [p, b, end].map((v, i) => {
+      const width = (0.012 - i * 0.004) * scale;
+      return [-1, 1].map((sign) =>
+        f.v(v.clone().addScaledVector(side, width * sign), col, 0.012 * i),
+      );
+    });
+    f.quad(edges[0][0], edges[1][0], edges[1][1], edges[0][1]);
+    f.quad(edges[1][0], edges[2][0], edges[2][1], edges[1][1]);
     for (let j = 1; j < 7; j++) {
       let t = j / 7;
       for (let sign of [-1, 1]) {
@@ -262,15 +270,15 @@ export function forest(g, f, props) {
       z = rand(-5.9, 5.9);
     if (Math.abs(z - pathZ(x)) < 1.48) continue;
     const p = ground(x, z);
-    if (i % 4 === 0) taro(g, f, p, rand(0.48, 1.04));
-    else fern(f, p, rand(0.35, 0.92));
+    if (i % 4 === 0) taro(g, f, p, rand(0.69, 1.24));
+    else fern(f, p, rand(0.48, 1.12));
   }
   for (const [cx, d] of ridge) {
     for (let j = 0; j < 6; j++) {
       const x = cx + rand(-0.74, 0.77),
         z = pathZ(cx) + d + rand(-0.62, 0.5);
-      if (j % 3 === 0) taro(g, f, ground(x, z), rand(0.56, 0.83));
-      else fern(f, ground(x, z), rand(0.5, 0.93));
+      if (j % 3 === 0) taro(g, f, ground(x, z), rand(0.72, 1.05));
+      else fern(f, ground(x, z), rand(0.63, 1.16));
     }
   }
   for (let i = 0; i < 155; i++) {
@@ -334,7 +342,7 @@ export function forest(g, f, props) {
     6,
   );
   for (let [cx, d, s] of [
-    [0.2, -0.21, 0.72],
+    [0.02, -0.38, 0.96],
     [3.95, -1.1, 0.57],
     [3.67, -3.85, 0.94],
     [-4.42, -3.56, 0.66],
@@ -345,6 +353,7 @@ export function forest(g, f, props) {
         z = pathZ(cx) + d + rand(-0.29, 0.29),
         r = s * rand(0.4, 1),
         p = ground(x, z, 0.15 * r);
+      const firstStoneVertex = g.w.length;
       blob(
         g,
         p,
@@ -352,6 +361,7 @@ export function forest(g, f, props) {
         tint(pick(["#626b61", "#788071", "#586357"])),
         { n: 8, rings: 4, rough: 0.21 },
       );
+      g.w.fill(0.84, firstStoneVertex);
       blob(
         g,
         p.clone().add(V(0, r * 0.53, 0)),
@@ -362,6 +372,13 @@ export function forest(g, f, props) {
     }
   }
   const root = ground(3.98, pathZ(3.98) - 0.45, 0.57);
+  blob(
+    g,
+    root.clone().add(V(-0.12, -0.31, -0.14)),
+    V(0.92, 0.49, 0.39),
+    tint("#634534"),
+    { n: 10, rings: 4, rough: 0.12 },
+  );
   for (let j = 0; j < 9; j++) {
     const end = ground(root.x + rand(-0.95, 0.95), root.z + rand(-0.7, 0.7));
     vine(g, root, end, -0.1, bark, rand(0.031, 0.094));
@@ -402,4 +419,111 @@ export function forest(g, f, props) {
     tint("#7f8164"),
     10,
   );
+  // Fill the open band between trunks and forest floor with drooping, split blades.
+  // Each blade is one folded strip; the gaps along its margins are cut into the silhouette.
+  for (const [x, z, h] of [
+    [-5.7, -4.6, 2.6],
+    [-4.5, -2.3, 1.9],
+    [-2.9, -4.3, 2.8],
+    [-0.65, -4.45, 2.3],
+    [1.9, -4.6, 3.0],
+    [4.9, -4.3, 2.5],
+    [5.75, -1.5, 2.25],
+    [-5.85, 2.5, 1.72],
+    [5.55, 4.15, 1.38],
+    [-3.7, 4.72, 1.15],
+    [0.5, 4.72, 1.1],
+    [2.7, 3.9, 0.95],
+  ]) {
+    const base = ground(x, z),
+      crown = base.clone().add(V(0.1, h * 0.55, -0.08));
+    tube(g, base, crown, 0.065 * h, 0.034 * h, tint("#586641"), 6);
+    const offset = rand(0, 6.28);
+    for (let j = 0; j < 8; j++) {
+      const angle = offset + j * 2.4,
+        dir = V(Math.cos(angle), 0, Math.sin(angle));
+      const side = V(-dir.z, 0, dir.x),
+        span = h * rand(0.49, 0.83),
+        c = green();
+      const stem = crown.clone().addScaledVector(dir, 0.2 * span);
+      stem.y += rand(0.02, 0.21) * h;
+      tube(g, crown, stem, 0.021, 0.012, c, 4);
+      let prev;
+      for (let k = 0; k <= 8; k++) {
+        const t = k / 8,
+          mid = stem.clone().addScaledVector(dir, t * span);
+        mid.y += span * (0.43 * Math.sin(t * Math.PI) - 0.36 * t * t);
+        const w = span * 0.15 * Math.sin(t * Math.PI) ** 0.68;
+        const l = mid
+          .clone()
+          .addScaledVector(side, -w * (k === 5 && j % 3 === 0 ? 0.21 : 1));
+        const r = mid
+          .clone()
+          .addScaledVector(side, w * (k === 6 && j % 2 === 0 ? 0.25 : 1));
+        l.y -= w * 0.6;
+        r.y -= w * 0.42;
+        // Ridged lateral veins break the highlight across each waxy blade.
+        const rib = k % 2 === 0 ? 1 : 0.89;
+        l.y -= w * (1 - rib);
+        r.y -= w * (1 - rib);
+        const row = [
+          f.v(l, c.clone().multiplyScalar(rib), t * 0.07),
+          f.v(mid, c.clone().multiplyScalar(1.23), t * 0.08),
+          f.v(r, c.clone().multiplyScalar(0.76 * rib), t * 0.07),
+        ];
+        if (prev) {
+          f.quad(prev[0], row[0], row[1], prev[1]);
+          f.quad(prev[1], row[1], row[2], prev[2]);
+        }
+        prev = row;
+      }
+    }
+  }
+  // Climbing aroids cover stems at eye level while leaving the trail readable.
+  for (const [x, z, h] of [
+    [-5.33, -2.87, 3.8],
+    [3.75, -4.99, 4.3],
+    [-1.84, -5.19, 3.0],
+    [-5.81, 4.26, 2.25],
+  ]) {
+    const base = ground(x, z);
+    let last = base;
+    for (let k = 1; k <= 26; k++) {
+      const t = k / 26,
+        a = t * 12,
+        dir = V(Math.cos(a), 0, Math.sin(a)),
+        p = base.clone().addScaledVector(dir, 0.27);
+      p.y += t * h;
+      tube(g, last, p, 0.021, 0.017, tint("#57623d"), 4);
+      dir.y = -0.53;
+      leaf(f, p, dir, 0.32 + 0.29 * t, 0.12 + 0.075 * t, green(), 0.14, 0.035);
+      last = p;
+    }
+  }
+  // Pendulous leaf chains connect the canopy islands above the open trail.
+  for (const [x1, z1, h1, x2, z2, h2, sag] of [
+    [-5.33, -2.87, 4.1, -1.84, -5.19, 3.2, 1.14],
+    [-1.84, -5.19, 3.45, 3.75, -4.99, 3.77, 1.82],
+    [3.75, -4.99, 3.85, 5.74, -3.52, 2.92, 0.83],
+  ]) {
+    const a = ground(x1, z1, h1),
+      b = ground(x2, z2, h2);
+    vine(g, a, b, sag, tint("#445a3c"), 0.023);
+    for (let i = 1; i < 22; i++) {
+      const t = i / 22,
+        p = a.clone().lerp(b, t);
+      p.y -= sag * Math.sin(Math.PI * t);
+      p.x += 0.07 * Math.sin(t * 6);
+      leaf(
+        f,
+        p,
+        V(i % 2 ? 0.41 : -0.41, -0.72, 0.27),
+        rand(0.23, 0.42),
+        rand(0.06, 0.11),
+        green(),
+        0.065,
+        0.031,
+      );
+    }
+  }
 }

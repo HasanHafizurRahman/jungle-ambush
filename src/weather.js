@@ -2,6 +2,9 @@ import * as T from "three/webgpu";
 import {
   positionLocal,
   positionWorld,
+  positionViewDirection,
+  normalView,
+  vec2,
   vec3,
   sin,
   fract,
@@ -12,6 +15,7 @@ import {
 import { Batch, V, tint, rand, blob, tube, clock } from "./geometry.js";
 import { pathZ, ground, height } from "./terrain.js";
 import { smokeAt } from "./forest.js";
+import { pose } from "./figures.js";
 
 export function water(scene, stones) {
   const g = new Batch(),
@@ -75,8 +79,23 @@ export function water(scene, stones) {
     smoothstep(0.84, 1, sin(phase.add(0.075))),
     smoothstep(0.84, 1, sin(phase.add(0.16))),
   );
-  m.colorNode = color("#658481").add(fringe.mul(0.09));
-  m.emissiveNode = fringe.mul(0.035);
+  // Offset concentric impacts within each cell and fade them before the cell edge.
+  const tile = p.xz.mul(2.8);
+  const seed = fract(sin(tile.floor().dot(vec2(12.7, 37.1))).mul(437.53));
+  const center = vec2(
+    seed.mul(0.2).add(0.4),
+    fract(seed.mul(17)).mul(0.2).add(0.4),
+  );
+  const radius = fract(tile).sub(center).length();
+  const age = fract(clock.mul(1.17).add(seed));
+  const distance = radius.sub(age.mul(0.4));
+  const ring = smoothstep(0.005, 0.045, distance.abs())
+    .oneMinus()
+    .mul(smoothstep(0.04, 0.2, age))
+    .mul(age.oneMinus());
+  const sky = normalView.dot(positionViewDirection).abs().oneMinus().pow(2);
+  m.colorNode = color("#476e68").add(fringe.mul(0.055));
+  m.emissiveNode = color("#c1e1da").mul(sky.mul(0.28).add(ring.mul(0.5)));
   scene.add(g.mesh(m));
 }
 function cloudMap() {
@@ -109,21 +128,21 @@ export function effects(scene, units, sound) {
   function save(m, i, p, s, q) {
     dummy.position.copy(p);
     dummy.scale.copy(s);
-    dummy.quaternion.copy(q || new T.Quaternion());
+    if (q) dummy.quaternion.copy(q);
+    else dummy.quaternion.identity();
     dummy.updateMatrix();
     m.setMatrixAt(i, dummy.matrix);
-    m.instanceMatrix.needsUpdate = true;
   }
   const smoke = pool(
     new T.PlaneGeometry(1, 1),
     new T.MeshBasicMaterial({
       map: cloud,
       transparent: true,
-      opacity: 0.3,
+      opacity: 0.44,
       color: 0xacc1a2,
       depthWrite: false,
     }),
-    46,
+    26,
   );
   const mist = pool(
     new T.PlaneGeometry(1, 1),
@@ -248,114 +267,125 @@ export function effects(scene, units, sound) {
   rain.frustumCulled = false;
   scene.add(rain);
   const state = units.map((u, i) => ({
-    next: i * 0.27 + 0.12,
+    next: i * 0.31 + 0.68,
     age: 10,
     origin: V(),
     hit: V(),
     dir: V(),
-    phase: i * 1.37,
+    rise: rand(0.36, 0.73),
+    settle: rand(0.34, 0.68),
     burst: 0,
   }));
-  const invisible = V(0, 0, 0),
+  const position = V(),
+    scale = V(),
+    direction = V(),
+    rotation = new T.Quaternion(),
     vel = Array.from({ length: 80 }, () =>
       V(rand(-1, 1), rand(0.7, 2), rand(-1, 1)),
     );
   return function update(t, dt, camera) {
-    for (let i = 0; i < 46; i++) {
-      const a = (t * 0.34 + i / 46) % 1,
+    spark.count = trace.count = gas.count = debris.count = 0;
+    for (let i = 0; i < smoke.count; i++) {
+      const a = (t * 0.34 + i / smoke.count) % 1,
         s = (0.2 + 1.46 * a) * Math.sin(Math.PI * a) ** 0.47,
-        p = smokeAt
-          .clone()
-          .add(
-            V(
-              0.96 * a + 0.18 * a * Math.sin(i * 2 + t),
-              1.89 * a,
-              0.23 * a * Math.sin(i + t * 0.7),
-            ),
-          );
-      save(smoke, i, p, V(s, s, 1), camera.quaternion);
+        p = position
+          .set(
+            0.96 * a + 0.18 * a * Math.sin(i * 2 + t),
+            1.89 * a,
+            0.23 * a * Math.sin(i + t * 0.7),
+          )
+          .add(smokeAt);
+      save(smoke, i, p, scale.set(s, s, 1), camera.quaternion);
     }
     mists.forEach((p, i) => {
       save(
         mist,
         i,
-        p
-          .clone()
-          .add(
-            V(Math.sin(t * 0.12 + i) * 0.5, 0.09 * Math.cos(t * 0.21 + i), 0),
-          ),
-        V(3.4, 1.25, 1),
+        position
+          .set(Math.sin(t * 0.12 + i) * 0.5, 0.09 * Math.cos(t * 0.21 + i), 0)
+          .add(p),
+        scale.set(3.4, 1.25, 1),
         camera.quaternion,
       );
     });
     units.forEach((unit, i) => {
-      const e = state[i],
-        peek = 0.5 + 0.5 * Math.sin(t * 1.65 + e.phase);
+      const e = state[i];
       e.age += dt;
-      unit.upper.position.y = -0.098 * (1 - peek);
-      unit.upper.rotation.x =
-        0.069 * (1 - peek) - 0.066 * Math.exp(-e.age * 21);
-      unit.upper.rotation.z = 0.045 * Math.sin(t * 1.48 + e.phase);
-      unit.root.updateMatrixWorld(true);
-      if (t >= e.next) {
+      const fired = dt > 0 && t >= e.next;
+      if (fired) {
         e.age = 0;
-        e.origin.copy(unit.upper.localToWorld(unit.muzzle.clone()));
-        const dir = V(0.03, -0.08, 1).applyQuaternion(unit.root.quaternion);
+        e.next =
+          t + (unit.heavy && e.burst++ % 4 !== 3 ? 0.19 : rand(2.25, 4.15));
+      }
+      const ready = 1 - T.MathUtils.smoothstep(e.next - t, 0, e.rise);
+      const recover = 1 - T.MathUtils.smoothstep(e.age, 0.26, 0.26 + e.settle);
+      const kick =
+        Math.exp(-e.age * (unit.heavy ? 14 : 18)) * Math.cos(17 * e.age);
+      pose(unit, i, t, Math.max(ready, recover), kick);
+      if (fired) {
+        unit.muzzle.getWorldPosition(e.origin);
+        const dir = unit.muzzle.getWorldDirection(direction);
         e.hit.copy(e.origin).addScaledVector(dir, rand(3.1, 5.2));
         e.hit.x += rand(-0.26, 0.26);
         e.hit.y = height(e.hit.x, e.hit.z) + 0.065;
         e.dir.copy(e.hit).sub(e.origin).normalize();
-        e.next =
-          t + (unit.heavy && e.burst++ % 4 !== 3 ? 0.19 : rand(1.8, 3.9));
         sound.shot(unit.root.position.x, unit.heavy);
       }
-      const q = new T.Quaternion().setFromUnitVectors(
-          up,
-          e.dir.lengthSq() ? e.dir : up,
-        ),
-        age = e.age;
-      save(
-        spark,
-        i,
-        e.origin,
-        age < 0.075 ? V(0.068, 0.25, 0.073) : invisible,
-        q,
-      );
-      const s = Math.min(1, age / 0.17),
-        p = e.origin.clone().lerp(e.hit, s);
-      save(trace, i, p, age < 0.15 ? V(1, 1.14, 1) : invisible, q);
-      for (let j = 0; j < 2; j++) {
+      const age = e.age;
+      if (age < 0.075) {
+        unit.muzzle.getWorldPosition(position);
+        unit.muzzle.getWorldDirection(direction);
+        position.addScaledVector(direction, 0.13);
+        save(
+          spark,
+          spark.count++,
+          position,
+          scale.set(0.068, 0.18, 0.073),
+          rotation.setFromUnitVectors(up, direction),
+        );
+      }
+      if (age < 0.15) {
+        position.copy(e.origin).lerp(e.hit, age / 0.17);
+        save(
+          trace,
+          trace.count++,
+          position,
+          scale.set(1, 1.14, 1),
+          rotation.setFromUnitVectors(up, e.dir),
+        );
+      }
+      for (let j = 0; age < 0.68 && j < 2; j++) {
         const a = age - 0.018 * j,
           sz =
             a >= 0 && a < 0.65
               ? (0.14 + a * 0.88) * Math.sin((Math.PI * a) / 0.65)
               : 0;
+        if (sz <= 0) continue;
         save(
           gas,
-          i * 2 + j,
-          e.origin
-            .clone()
+          gas.count++,
+          position
+            .copy(e.origin)
             .addScaledVector(e.dir, 0.14 + a * 0.5)
-            .add(V(0.07 * j, Math.max(0, a) * 0.43, 0)),
-          V(sz, sz, 1),
+            .add(scale.set(0.07 * j, Math.max(0, a) * 0.43, 0)),
+          scale.set(sz, sz, 1),
           camera.quaternion,
         );
       }
-      for (let j = 0; j < 10; j++) {
+      for (let j = 0; age > 0.15 && age < 0.69 && j < 10; j++) {
         const a = age - 0.15,
           idx = i * 10 + j,
-          p = e.hit.clone().addScaledVector(vel[idx], a);
+          p = position.copy(e.hit).addScaledVector(vel[idx], a);
         p.y -= 3.1 * a * a;
-        save(
-          debris,
-          idx,
-          p,
-          a > 0 && a < 0.54 ? V(0.026, 0.021, 0.048) : invisible,
-        );
+        save(debris, debris.count++, p, scale.set(0.026, 0.021, 0.048));
       }
       if (age >= 0.16 && age - dt < 0.16)
         sound.pulse(1400 + i * 110, 0.09, 0.065, e.hit.x / 8, true, true);
     });
+    for (const m of [spark, trace, gas, debris, smoke, mist]) {
+      m.visible = m.count > 0;
+      if (m.visible) m.instanceMatrix.needsUpdate = true;
+    }
     sound.tick(t, dt);
   };
 }

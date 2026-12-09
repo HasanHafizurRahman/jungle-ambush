@@ -78,6 +78,11 @@ export function terrain(g, flora, wet, brass) {
             moss,
             Math.min(1, Math.max(0, (d - 0.79) * 1.45 + n * 0.35)),
           ),
+          // Pooled moisture gathers in the ruts. Vertical exposures retain their dry finish.
+          Math.min(
+            1,
+            0.19 + 0.59 * Math.exp(-((d - 0.55) ** 2) / 0.16) + 0.23 * n,
+          ),
         ),
       );
     }

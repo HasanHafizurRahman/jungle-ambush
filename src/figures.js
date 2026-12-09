@@ -38,18 +38,64 @@ function camo(g, from) {
     g.c[i + 2] = c.b;
   }
 }
-function figure(army, heavy, variant, mat) {
+function figure(army, heavy, variant, mat, origin, yaw) {
   const lower = new Batch(),
     g = new Batch(),
     uniform = army ? cloth : tint(variant % 2 ? "#73745b" : "#86785b");
+  // Bind the full figure as one mesh. Separate rigid groups retain the modeled
+  // seams of sleeves, boots and kit without per-frame vertex updates.
+  const bones = [],
+    joints = [],
+    lowerIndices = [],
+    upperIndices = [];
+  function bone(name, p, parent = null) {
+    const b = new T.Bone();
+    b.name = name;
+    b.position.copy(p);
+    if (parent) parent.add(b);
+    bones.push(b);
+    return b;
+  }
+  const fixed = bone("Ground", V()),
+    hips = bone("Pelvis", V(0, 0.68, 0), fixed);
+  const chest = bone("Spine", V(0, 0.13, 0), hips);
+  const head = bone("Neck", V(0, 0.37, 0.02), chest);
+  const arms = bone("Shoulders", V(0, 0.29, 0.02), chest);
+  function bindRange(g, indices, joint) {
+    const id = bones.indexOf(joint);
+    while (indices.length < g.p.length / 3) indices.push(id);
+  }
   for (const side of [-1, 1]) {
     const x = side * 0.123,
       a = V(x, 0.68, 0),
       k = V(x * 1.23, 0.38, side === 1 ? 0.26 : -0.1),
-      b = V(x * 1.36, 0.12, side === 1 ? 0.16 : -0.31);
+      b = V(x * (1.36 + 0.08 * (variant % 3)), 0.12, side === 1 ? 0.16 : -0.31);
+    const world = b
+      .clone()
+      .applyAxisAngle(V(0, 1, 0), yaw)
+      .add(origin);
+    b.y += ground(world.x, world.z).y - origin.y - 0.012;
+    k.y += (b.y - 0.12) * 0.44;
+    const thigh = bone("Thigh" + side, a, fixed),
+      shin = bone("Calf" + side, k, fixed);
+    const upperAxis = k.clone().sub(a),
+      lowerAxis = b.clone().sub(k);
+    joints.push({
+      thigh,
+      shin,
+      hip: a,
+      foot: b,
+      upperLength: upperAxis.length(),
+      lowerLength: lowerAxis.length(),
+      upperAxis: upperAxis.normalize(),
+      lowerAxis: lowerAxis.normalize(),
+      side,
+    });
     const start = lower.c.length;
     tube(lower, a, k, 0.113, 0.105, uniform, 9);
+    bindRange(lower, lowerIndices, thigh);
     tube(lower, k, b, 0.099, 0.073, uniform, 8);
+    bindRange(lower, lowerIndices, shin);
     if (army) camo(lower, start);
     blob(
       lower,
@@ -57,7 +103,9 @@ function figure(army, heavy, variant, mat) {
       V(0.091, 0.086, 0.163),
       boots,
     );
+    bindRange(lower, lowerIndices, fixed);
     blob(lower, k.clone().add(V(0, 0, 0.056)), V(0.084, 0.094, 0.045), vest);
+    bindRange(lower, lowerIndices, shin);
     for (let j = 0; j < 3; j++)
       piece(
         lower,
@@ -69,6 +117,7 @@ function figure(army, heavy, variant, mat) {
         0.011,
         straps,
       );
+    bindRange(lower, lowerIndices, fixed);
   }
   shape(g, 0, 0.82, 0, 0.232, 0.245, 0.137, uniform);
   if (army) camo(g, 0);
@@ -92,6 +141,7 @@ function figure(army, heavy, variant, mat) {
       piece(g, x, 0.926, 0.186, 0.088, 0.033, 0.015, straps);
     }
   }
+  bindRange(g, upperIndices, chest);
   shape(g, 0, 1.186, 0.021, 0.066, 0.083, 0.065, skin);
   shape(g, 0, 1.298, 0.048, 0.107, 0.134, 0.103, skin);
   shape(g, 0, 1.315, 0.147, 0.026, 0.036, 0.032, skin);
@@ -135,6 +185,7 @@ function figure(army, heavy, variant, mat) {
     );
     piece(g, 0.085, 1.286, -0.063, 0.048, 0.157, 0.027, tint("#776444"));
   }
+  bindRange(g, upperIndices, head);
   for (const side of [-1, 1]) {
     const elbow = V(side * 0.255, 0.937, side === -1 ? 0.19 : 0.1),
       palm = V(0.074, 1.052, side === -1 ? 0.464 : 0.289);
@@ -168,52 +219,100 @@ function figure(army, heavy, variant, mat) {
   const end = heavy ? 0.85 : 0.736;
   tube(g, V(0.077, 1.115, 0.544), V(0.077, 1.115, end), 0.017, 0.014, steel, 7);
   piece(g, 0.077, 1.146, 0.632, 0.018, 0.049, 0.025, steel);
-  const root = new T.Group(),
-    base = lower.mesh(mat),
-    upper = g.mesh(mat);
-  base.receiveShadow =
-    upper.receiveShadow =
-    base.castShadow =
-    upper.castShadow =
-      true;
-  root.add(base, upper);
-  return { root, upper, muzzle: V(0.077, 1.115, end), heavy };
+  bindRange(g, upperIndices, arms);
+  const parts = [lower.mesh(mat).geometry, g.mesh(mat).geometry];
+  const geom = mergeGeometries(parts);
+  parts.forEach((p) => p.dispose());
+  const ids = lowerIndices.concat(upperIndices);
+  const skinIndex = new Uint16Array(ids.length * 4),
+    skinWeight = new Float32Array(ids.length * 4);
+  ids.forEach((id, i) => {
+    skinIndex[4 * i] = id;
+    skinWeight[4 * i] = 1;
+  });
+  geom.setAttribute("skinIndex", new T.Uint16BufferAttribute(skinIndex, 4));
+  geom.setAttribute("skinWeight", new T.Float32BufferAttribute(skinWeight, 4));
+  const root = new T.SkinnedMesh(geom, mat);
+  root.add(fixed);
+  root.updateMatrixWorld(true);
+  root.bind(new T.Skeleton(bones));
+  root.castShadow = root.receiveShadow = true;
+  root.position.copy(origin);
+  root.rotation.y = yaw;
+  const muzzle = new T.Object3D();
+  muzzle.position.set(0.077, 0.015, end - 0.02);
+  arms.add(muzzle);
+  return { root, hips, chest, head, arms, joints, muzzle, heavy };
+}
+
+const axis = V(),
+  bend = V(),
+  knee = V(),
+  legDirection = V();
+export function pose(unit, index, time, peek, kick) {
+  const { hips, chest, head, arms } = unit;
+  const side = [-1, 1, -1, 1, -1, 1, -1, 1][index];
+  const breath = Math.sin(time * 2.3 + index * 1.7);
+  const tuck = 1 - peek;
+  hips.position.set(
+    side * (0.025 + 0.053 * peek),
+    0.68 - (index < 3 ? 0.22 : 0.12) - 0.13 * tuck + 0.008 * breath,
+    -0.03 * tuck - 0.026 * kick,
+  );
+  chest.rotation.set(
+    0.08 + 0.34 * tuck - 0.055 * kick,
+    side * (0.05 + 0.12 * tuck),
+    side * (0.08 + 0.19 * peek),
+  );
+  head.rotation.set(
+    -0.1 - 0.18 * tuck + 0.047 * kick,
+    side * (-0.11 * tuck + 0.036 * breath),
+    -0.07 * side,
+  );
+  arms.rotation.set(
+    -0.07 + 0.17 * tuck - 0.068 * kick,
+    -0.055 * side * tuck,
+    0.028 * side * kick,
+  );
+  arms.position.z = 0.02 - 0.028 * kick;
+  // Solve the two leg segments from the moving pelvis to the planted ankle.
+  for (const j of unit.joints) {
+    const h = j.thigh.position.copy(hips.position);
+    h.x += j.hip.x;
+    axis.subVectors(j.foot, h);
+    const length = Math.max(0.001, axis.length());
+    axis.divideScalar(length);
+    const along =
+      (j.upperLength ** 2 - j.lowerLength ** 2 + length ** 2) / (2 * length);
+    bend.set(0.27 * j.side, 0, 1);
+    bend.addScaledVector(axis, -bend.dot(axis)).normalize();
+    knee
+      .copy(h)
+      .addScaledVector(axis, along)
+      .addScaledVector(
+        bend,
+        Math.sqrt(Math.max(0, j.upperLength ** 2 - along ** 2)),
+      );
+    j.thigh.quaternion.setFromUnitVectors(
+      j.upperAxis,
+      legDirection.subVectors(knee, h).normalize(),
+    );
+    j.shin.position.copy(knee);
+    j.shin.quaternion.setFromUnitVectors(
+      j.lowerAxis,
+      legDirection.subVectors(j.foot, knee).normalize(),
+    );
+  }
 }
 export function cast(scene) {
-  const mat = surface({ cloth: true }),
-    legs = [],
-    members = [...soldiers, ...ridge].map(([x, d], i) => {
-      const z = pathZ(x) + d,
-        unit = figure(i < 3, i === 6, i, mat);
-      unit.root.position.copy(ground(x, z, -0.025));
-      unit.root.rotation.y =
-        (i < 3 ? Math.PI : 0) +
-        [0.31, -0.24, 0.35, 0.29, -0.28, 0.34, -0.22, -0.41][i];
-      const base = unit.root.children[0],
-        points = base.geometry.attributes.position;
-      // Conform each boot to its own patch of the uneven slope and retain the hip attachment.
-      for (let k = 0; k < points.count; k++) {
-        const x = points.getX(k),
-          side = x > 0 ? 1 : -1,
-          localFoot = V(side * 0.167, 0, side === 1 ? 0.22 : -0.245)
-            .applyAxisAngle(V(0, 1, 0), unit.root.rotation.y)
-            .add(unit.root.position);
-        const lift =
-            ground(localFoot.x, localFoot.z).y - unit.root.position.y - 0.012,
-          y = points.getY(k);
-        points.setY(k, y + lift * Math.max(0, Math.min(1, (0.65 - y) / 0.52)));
-      }
-      base.geometry.computeVertexNormals();
-      unit.root.updateMatrix();
-      base.geometry.applyMatrix4(unit.root.matrix);
-      legs.push(base.geometry);
-      unit.root.remove(base);
-      scene.add(unit.root);
-      return unit;
-    });
-  const lower = new T.Mesh(mergeGeometries(legs), mat);
-  lower.castShadow = lower.receiveShadow = true;
-  scene.add(lower);
-  legs.forEach((g) => g.dispose());
-  return members;
+  const mat = surface({ cloth: true });
+  return [...soldiers, ...ridge].map(([x, d], i) => {
+    const origin = ground(x, pathZ(x) + d, -0.025);
+    const yaw =
+      (i < 3 ? Math.PI : 0) +
+      [0.31, -0.24, 0.35, 0.29, -0.28, 0.34, -0.22, -0.41][i];
+    const unit = figure(i < 3, i === 6, i, mat, origin, yaw);
+    scene.add(unit.root);
+    return unit;
+  });
 }

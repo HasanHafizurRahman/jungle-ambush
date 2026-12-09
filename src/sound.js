@@ -1,3 +1,9 @@
+import gunfireUrl from "../gun-fire.mp3?url";
+
+// The recording contains several shots. This region isolates the first crack and its tail.
+const shotStart = 0.13;
+const shotDuration = 0.89;
+
 export class Soundscape {
   enabled = false;
   playing = true;
@@ -44,6 +50,11 @@ export class Soundscape {
       feedback.connect(master);
     }
     await this.ctx.resume();
+    if (!this.shotBuffer) {
+      const response = await fetch(gunfireUrl);
+      if (!response.ok) throw new Error("Could not load the gunfire recording");
+      this.shotBuffer = await this.ctx.decodeAudioData(await response.arrayBuffer());
+    }
     this.enabled = !this.enabled;
     this.level();
     return this.enabled;
@@ -93,8 +104,21 @@ export class Soundscape {
     };
   }
   shot(x, heavy) {
-    this.pulse(heavy ? 2700 : 4800, 0.13, heavy ? 0.72 : 0.52, x / 8, true);
-    this.pulse(135, 0.15, 0.28, x / 8, false, true);
+    if (!this.enabled || !this.playing || !this.shotBuffer) return;
+    const ctx = this.ctx;
+    const source = ctx.createBufferSource();
+    const pan = ctx.createStereoPanner();
+    source.buffer = this.shotBuffer;
+    source.playbackRate.value = heavy ? 0.94 : 1;
+    pan.pan.value = Math.max(-1, Math.min(1, x / 8));
+    source.connect(pan);
+    pan.connect(this.master);
+    pan.connect(this.delay);
+    source.onended = () => {
+      source.disconnect();
+      pan.disconnect();
+    };
+    source.start(ctx.currentTime, shotStart, shotDuration);
   }
   tick(t, dt) {
     if (Math.random() < dt * 7)

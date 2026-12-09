@@ -29,7 +29,7 @@ async function mount() {
   orbit.minPolarAngle = 0.29;
   orbit.maxPolarAngle = Math.PI * 0.54;
   orbit.zoomSpeed = 0.78;
-  const key = new T.DirectionalLight(0xffebbe, 2.28);
+  const key = new T.DirectionalLight(0xf4f0d8, 2.18);
   key.position.set(-7, 13, 4);
   key.castShadow = true;
   key.shadow.mapSize.set(1536, 1536);
@@ -58,7 +58,7 @@ async function mount() {
   forest(earth, leaves, metal);
   water(scene, earth);
   for (const [g, m] of [
-    [earth, surface()],
+    [earth, surface({ wetGround: true })],
     [leaves, surface({ wind: true })],
     [rock, surface({ roughness: 0.27 })],
     [metal, surface({ roughness: 0.49, metalness: 0.17 })],
@@ -158,7 +158,18 @@ async function mount() {
       .setAttribute("d", playing ? "M8 5v14M16 5v14" : "M8 5l11 7-11 7z");
   };
   audio.onclick = async () => {
-    const on = await sound.toggle();
+    audio.disabled = true;
+    let on;
+    try {
+      on = await sound.toggle();
+    } catch (error) {
+      console.error(error);
+      audio.querySelector("span").textContent = "Retry sound";
+      audio.setAttribute("aria-label", "Retry loading sound");
+      return;
+    } finally {
+      audio.disabled = false;
+    }
     audio.querySelector("span").textContent = on ? "Sound on" : "Sound off";
     audio.setAttribute("aria-pressed", String(on));
     audio.setAttribute("aria-label", on ? "Mute sound" : "Enable sound");
@@ -171,7 +182,8 @@ async function mount() {
           : "M3 10h4l5-4v12l-5-4H3zM16 9l5 6m0-6-5 6",
       );
   };
-  let sampledFrames = 0, sampledDuration = 0;
+  let sampledFrames = 0,
+    sampledDuration = 0;
   const frame = () => {
     const now = performance.now(),
       dt = playing ? Math.min(0.09, (now - prev) / 1000) : 0;

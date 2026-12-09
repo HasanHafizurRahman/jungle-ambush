@@ -22,16 +22,16 @@ look_intent:
     light: broken canopy,
   }
 camera: { fov_deg: 26, shots: [Overview, Trail, Ridge, Strata] }
-audio: { mode: procedural, default: muted }
+audio: { ambience: procedural, gunfire: gun-fire.mp3, default: muted }
 gates:
   qa:
     tier: ship
     score: 16
     max_score: 20
     evidence: qa/
-    notes: "Stylized miniature forms, simplified wet-surface optics, and billboard mist."
+    notes: "Layered broadleaf understory, wet-soil and leaf shaders, procedural puddle rings, planted-foot poses and shot-driven recoil. Mist uses billboards."
     checks: [four camera presets, pause and resume, audio toggle, production build, WebGPU console]
     measured_view: "Strata, 1200 x 850 headless Chrome"
-    draw_calls: 26
-    triangles: 165685
-    median_frame_ms: 23.6
+    draw_calls: 23
+    triangles: 162915
+    median_frame_ms: 34.6

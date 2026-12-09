@@ -3,6 +3,8 @@ import {
   attribute,
   positionLocal,
   positionWorld,
+  normalView,
+  positionViewDirection,
   vec3,
   vec2,
   sin,
@@ -79,6 +81,7 @@ export function surface({
   metalness = 0,
   grainy = true,
   cloth = false,
+  wetGround = false,
 } = {}) {
   const m = new T.MeshStandardNodeMaterial({
     side: T.DoubleSide,
@@ -96,6 +99,18 @@ export function surface({
           .add(0.48),
       )
     : vertexColor().rgb;
+  if (wind || wetGround) {
+    const wetness = wind ? uniform(0.77) : attribute("sway", "float");
+    const grazing = normalView
+      .dot(positionViewDirection)
+      .abs()
+      .oneMinus()
+      .pow(3);
+    m.roughnessNode = mixNode(roughness, 0.23, wetness);
+    m.colorNode = m.colorNode.mul(wetness.mul(-0.25).add(1));
+    // A cool reflection of the overcast sky using the surface normal; no reflection pass.
+    m.emissiveNode = color("#adc9bf").mul(grazing.mul(wetness).mul(0.23));
+  }
   if (cloth) {
     const uv = vec2(
       positionLocal.x.add(positionLocal.z.mul(0.68)),
@@ -259,8 +274,16 @@ export function leaf(g, base, dir, len, width, col, bend = 0.15, sway = 0.04) {
   if (width < 0.036) {
     const mid = base.clone().addScaledVector(dir, len * 0.44);
     mid.y += bend;
-    const left = g.v(mid.clone().addScaledVector(side, -width), col, sway * 0.4);
-    const right = g.v(mid.addScaledVector(side, width), col.clone().multiplyScalar(0.83), sway * 0.4);
+    const left = g.v(
+      mid.clone().addScaledVector(side, -width),
+      col,
+      sway * 0.4,
+    );
+    const right = g.v(
+      mid.addScaledVector(side, width),
+      col.clone().multiplyScalar(0.83),
+      sway * 0.4,
+    );
     const tip = g.v(base.clone().addScaledVector(dir, len), col, sway);
     g.quad(root, left, tip, right);
     return;
